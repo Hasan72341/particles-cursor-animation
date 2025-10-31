@@ -130,26 +130,140 @@ canvas.addEventListener('mouseleave', () => {
 })
 
 /**
+ * UI Controls (slider, pause, burst) + accessibility + keyboard/touch support
+ */
+const displacementSlider = document.getElementById('displacement')
+const playPauseBtn = document.getElementById('playPause')
+const burstBtn = document.getElementById('burst')
+
+let paused = false
+let burstStart = null
+const burstDuration = 0.6 // seconds
+
+// Clock needs to exist before triggerBurst uses it
+const clock = new THREE.Clock()
+
+// Initialize slider value into the uniform (safety check whether control exists)
+if(displacementSlider) {
+    const v = parseFloat(displacementSlider.value)
+    particlesMaterial.uniforms.uDisplacementStrength.value = v
+    displacementSlider.setAttribute('aria-valuenow', String(v))
+    displacementSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value)
+        particlesMaterial.uniforms.uDisplacementStrength.value = val
+        displacementSlider.setAttribute('aria-valuenow', String(val))
+    })
+}
+
+function setPaused(p) {
+    paused = p
+    if(playPauseBtn) {
+        playPauseBtn.textContent = p ? 'Resume' : 'Pause'
+        playPauseBtn.setAttribute('aria-pressed', String(p))
+    }
+}
+
+if(playPauseBtn) {
+    playPauseBtn.addEventListener('click', () => setPaused(!paused))
+}
+
+function triggerBurst() {
+    burstStart = clock.getElapsedTime()
+    if(burstBtn) {
+        burstBtn.classList.add('active')
+        setTimeout(() => burstBtn.classList.remove('active'), 160)
+    }
+}
+
+if(burstBtn) {
+    burstBtn.addEventListener('click', triggerBurst)
+}
+
+// Keyboard shortcuts: Space = burst, P = pause/resume, arrows adjust slider
+window.addEventListener('keydown', (e) => {
+    if(e.code === 'Space') {
+        e.preventDefault()
+        triggerBurst()
+    } else if(e.key === 'p' || e.key === 'P') {
+        setPaused(!paused)
+    } else if(e.key === 'ArrowUp') {
+        if(displacementSlider) {
+            displacementSlider.value = Math.min(parseFloat(displacementSlider.value) + 0.1, parseFloat(displacementSlider.max))
+            displacementSlider.dispatchEvent(new Event('input'))
+        }
+    } else if(e.key === 'ArrowDown') {
+        if(displacementSlider) {
+            displacementSlider.value = Math.max(parseFloat(displacementSlider.value) - 0.1, parseFloat(displacementSlider.min))
+            displacementSlider.dispatchEvent(new Event('input'))
+        }
+    }
+})
+
+// Touch support: mirror mouse move handling for first touch
+window.addEventListener('touchmove', (event) => {
+    if(event.touches && event.touches.length > 0) {
+        const t = event.touches[0]
+        mouse.x = (t.clientX / sizes.width) * 2 - 1
+        mouse.y = -(t.clientY / sizes.height) * 2 + 1
+
+        raycaster.setFromCamera(mouse, camera)
+        const intersects = raycaster.intersectObject(hitMesh)
+        if(intersects.length > 0 && intersects[0].uv) {
+            const uv = intersects[0].uv
+            if(uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1) {
+                isHovering = true
+                mouseUv.copy(uv)
+                return
+            }
+        }
+        isHovering = false
+    }
+}, { passive: true })
+
+/**
  * Animate
  */
-const clock = new THREE.Clock()
+let frozenTime = 0
 
 const tick = () =>
 {
-    const elapsedTime = clock.getElapsedTime()
-    
+    const realTime = clock.getElapsedTime()
+    // Respect pause: freeze time (so shaders using uTime stop advancing)
+    if(!paused) {
+        frozenTime = realTime
+    }
+
     // Update uniforms
-    particlesMaterial.uniforms.uTime.value = elapsedTime
+    particlesMaterial.uniforms.uTime.value = frozenTime
     particlesMaterial.uniforms.uMouse.value.copy(mouse)
     particlesMaterial.uniforms.uMouseUv.value.copy(mouseUv)
-    
-    // Animate hover strength
-    const targetHoverStrength = isHovering ? 1.0 : 0.0
+
+    // Burst handling: compute a temporary burst factor in [0,1]
+    let burstFactor = 0
+    if(burstStart !== null) {
+        const dt = realTime - burstStart
+        if(dt <= burstDuration) {
+            burstFactor = Math.sin(Math.PI * (dt / burstDuration)) // ease in-out pulse
+        } else {
+            burstStart = null
+        }
+    }
+
+    // Animate hover strength (hover OR burst)
+    const baseTargetHover = isHovering ? 1.0 : 0.0
+    const targetHoverStrength = Math.max(baseTargetHover, burstFactor)
     particlesMaterial.uniforms.uHoverStrength.value = THREE.MathUtils.lerp(
         particlesMaterial.uniforms.uHoverStrength.value,
         targetHoverStrength,
         0.08
     )
+
+    // Temporarily increase displacement during burst for impact
+    if(displacementSlider) {
+        const base = parseFloat(displacementSlider.value)
+        const boosted = base * (1 + 0.7 * burstFactor)
+        particlesMaterial.uniforms.uDisplacementStrength.value = boosted
+    }
 
     // Update controls
     controls.update()
@@ -161,4 +275,5 @@ const tick = () =>
     window.requestAnimationFrame(tick)
 }
 
+tick()
 tick()

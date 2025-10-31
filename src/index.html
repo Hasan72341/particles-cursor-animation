@@ -24,7 +24,16 @@
         <div class="card">
             <h1>Interactive Particle Image</h1>
             <p>Hover over the image to scatter the particles. Move away to let them return.</p>
-            <a class="button" href="#">Sample Action</a>
+            <div class="controls" aria-label="Particle controls">
+                <label for="displacement" class="control-label">Displacement</label>
+                <input id="displacement" class="control-slider" type="range" min="0" max="6" step="0.05" value="2" aria-valuemin="0" aria-valuemax="6" aria-valuenow="2" />
+
+                <div class="control-buttons">
+                    <button id="playPause" class="btn" aria-pressed="false" title="Pause/Resume (P)">Pause</button>
+                    <button id="burst" class="btn btn-accent" title="Burst particles (Space)">Burst</button>
+                </div>
+                <div class="control-hint">Tip: use arrow keys to adjust the slider</div>
+            </div>
         </div>
     </div>
 
